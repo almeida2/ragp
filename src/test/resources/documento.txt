@@ -1,0 +1,1 @@
+Este documento de teste contém texto para validar a extração, divisão em segmentos e geração de embeddings durante a indexação real.
