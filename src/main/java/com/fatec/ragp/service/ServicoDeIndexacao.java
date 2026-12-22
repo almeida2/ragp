@@ -19,10 +19,10 @@ import dev.langchain4j.store.embedding.EmbeddingStoreIngestor;
 public class ServicoDeIndexacao {
 
     private final EmbeddingStoreIngestor ingestor;
-    private final LimpezaDoDocumento limpezaDoDocumento;
+    private final Limpeza limpezaDoDocumento;
     private final Logger logger = LogManager.getLogger(this.getClass());
 
-    public ServicoDeIndexacao(EmbeddingStoreIngestor ingestor, LimpezaDoDocumento limpezaDoDocumento) {
+    public ServicoDeIndexacao(EmbeddingStoreIngestor ingestor, Limpeza limpezaDoDocumento) {
         this.ingestor = ingestor;
         this.limpezaDoDocumento = limpezaDoDocumento;
     }

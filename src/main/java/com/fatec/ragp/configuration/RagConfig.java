@@ -7,24 +7,28 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-
+import dev.langchain4j.model.chat.ChatLanguageModel;
+import dev.langchain4j.model.openai.OpenAiChatModel;
+import dev.langchain4j.data.document.DocumentSplitter;
 import dev.langchain4j.data.document.splitter.DocumentSplitters;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
-import dev.langchain4j.model.chat.ChatLanguageModel;
+
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.embedding.onnx.allminilml6v2.AllMiniLmL6V2EmbeddingModel;
-import dev.langchain4j.model.openai.OpenAiChatModel;
-import dev.langchain4j.rag.content.retriever.ContentRetriever;
-import dev.langchain4j.rag.content.retriever.EmbeddingStoreContentRetriever;
-import dev.langchain4j.service.AiServices;
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.EmbeddingStoreIngestor;
 import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
+import dev.langchain4j.model.embedding.onnx.HuggingFaceTokenizer;
+
+import dev.langchain4j.rag.content.retriever.ContentRetriever;
+import dev.langchain4j.rag.content.retriever.EmbeddingStoreContentRetriever;
+import dev.langchain4j.service.AiServices;
+
 import java.time.Duration;
 
 @Configuration
-public class LangChainConfig {
+public class RagConfig {
 
     private final Logger logger = LogManager.getLogger(this.getClass());
 
@@ -69,7 +73,11 @@ public class LangChainConfig {
                 .logResponses(true)
                 .build();
     }
-
+    /**
+     * Existem conflitos de API entre versões beta do LangChain4j, o DocumentSplitters.recursive funciona  
+     * medindo por caracteres. Para o AllMiniLmL6V2 (limite de 256 tokens), uma média segura é 1 token ≈ 3 a 4 caracteres na lingua portuguesa
+     * @return
+     */
     @Bean
     public EmbeddingModel embeddingModel() {
         logger.info(">>>>>> Configurando modelo de embedding local: AllMiniLmL6V2");
@@ -100,6 +108,13 @@ public class LangChainConfig {
                 .maxResults(maxResults)
                 .minScore(minScore)
                 .build();
+    }
+  
+
+   @Bean
+    public DocumentSplitter documentSplitter() {
+        // 600 caracteres (~150 a 200 tokens) com sobreposição de 100 caracteres (~25 a 30 tokens)
+        return DocumentSplitters.recursive(600, 100);
     }
     @Bean
     public ObjectMapper objectMapper() {

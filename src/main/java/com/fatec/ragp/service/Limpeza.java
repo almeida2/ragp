@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
  * e avisos legais repetitivos que aparecem em todas as páginas.
  */
 @Component
-public class LimpezaDoDocumento {
+public class Limpeza {
     private final Logger logger = LogManager.getLogger(this.getClass());
     // Regex pré-compilados para performance
     private static final Pattern MULTIPLOS_ESPACOS = Pattern.compile("[ \\t\\x0B\\f\\r]+");

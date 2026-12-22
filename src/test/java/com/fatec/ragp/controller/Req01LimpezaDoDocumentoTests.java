@@ -1,6 +1,6 @@
 package com.fatec.ragp.controller;
 
-import com.fatec.ragp.service.LimpezaDoDocumento;
+import com.fatec.ragp.service.Limpeza;
 import dev.langchain4j.data.document.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -17,11 +17,11 @@ import static org.mockito.Mockito.when;
 
 class Req01LimpezaDoDocumentoTests {
 
-    private LimpezaDoDocumento limpezaDoDocumento;
+    private Limpeza limpezaDoDocumento;
 
     @BeforeEach
     void setUp() {
-        limpezaDoDocumento = new LimpezaDoDocumento();
+        limpezaDoDocumento = new Limpeza();
     }
 
     @ParameterizedTest(name = "Cenario {index}: {0}")
