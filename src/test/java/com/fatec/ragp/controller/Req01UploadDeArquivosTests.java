@@ -32,8 +32,31 @@ class Req01UploadDeArquivosTests {
     private int port;
 
     @Test
-    void deveIndexarArquivoRealEnviado() {
+    void ct01_upload_de_arquivo_texto_com_sucesso() {
         Path arquivo = Path.of(System.getProperty("arquivo", "F:\\data_set\\rag\\teste_de_softwarepag1.txt"));
+        assertTrue(Files.isRegularFile(arquivo), () -> "Arquivo não encontrado: " + arquivo.toAbsolutePath());
+
+        RestClient restClient = RestClient.create("http://localhost:" + port);
+
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add("file", new FileSystemResource(arquivo));
+
+        ResponseEntity<String> response = restClient.post()
+                .uri("/api/rag/upload")
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .body(body)
+                .retrieve()
+                .toEntity(String.class);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals(
+                "Documento indexado com sucesso: " + arquivo.getFileName(),
+                response.getBody()
+        );
+    }
+     @Test
+    void ct02_upload_de_arquivo_pdf_com_sucesso() {
+        Path arquivo = Path.of(System.getProperty("arquivo", "F:\\data_set\\rag\\teste_de_softwarepag1.pdf"));
         assertTrue(Files.isRegularFile(arquivo), () -> "Arquivo não encontrado: " + arquivo.toAbsolutePath());
 
         RestClient restClient = RestClient.create("http://localhost:" + port);
