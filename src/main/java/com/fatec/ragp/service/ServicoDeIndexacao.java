@@ -40,7 +40,7 @@ public class ServicoDeIndexacao {
 
             if (logger.isInfoEnabled()) {
                 logger.info(
-                    ">>>>>> ServicoDeIndexacao - Indexação concluída. Caracteres originais: {} | Caracteres limpos: {}",
+                    ">>>>>> ServicoDeIndexacao - Indexação embedding na memoria concluídos. Caracteres originais: {} | Caracteres limpos: {}",
                     rawDocument.text().length(),
                     cleanDocument.text().length()
                 );

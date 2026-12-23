@@ -19,11 +19,9 @@ import dev.langchain4j.model.embedding.onnx.allminilml6v2.AllMiniLmL6V2Embedding
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.EmbeddingStoreIngestor;
 import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
-import dev.langchain4j.model.embedding.onnx.HuggingFaceTokenizer;
 
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.content.retriever.EmbeddingStoreContentRetriever;
-import dev.langchain4j.service.AiServices;
 
 import java.time.Duration;
 
@@ -58,7 +56,12 @@ public class RagConfig {
 
     @Value("${app.ai.rag.chunk-overlap:50}")
     private Integer chunkOverlap;
+     @Bean
+    public EmbeddingStore<TextSegment> embeddingStore() {
+        return new InMemoryEmbeddingStore<>();
+    }
 
+  
     @Bean
     public ChatLanguageModel chatLanguageModel() {
         logger.info(">>>>>> Configurando o modelo de chat: {}", chatModelName);
@@ -82,11 +85,6 @@ public class RagConfig {
     public EmbeddingModel embeddingModel() {
         logger.info(">>>>>> Configurando modelo de embedding local: AllMiniLmL6V2");
         return new AllMiniLmL6V2EmbeddingModel();
-    }
-
-    @Bean
-    public EmbeddingStore<TextSegment> embeddingStore() {
-        return new InMemoryEmbeddingStore<>();
     }
 
     @Bean
@@ -116,6 +114,10 @@ public class RagConfig {
         // 600 caracteres (~150 a 200 tokens) com sobreposição de 100 caracteres (~25 a 30 tokens)
         return DocumentSplitters.recursive(600, 100);
     }
+
+  
+
+ 
     @Bean
     public ObjectMapper objectMapper() {
         return new ObjectMapper();

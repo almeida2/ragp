@@ -3,12 +3,18 @@ package com.fatec.ragp.controller;
 import java.io.IOException;
 
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
 
 import org.springframework.web.bind.annotation.*;
 import com.fatec.ragp.service.ServicoDeIndexacao;
+import com.fatec.ragp.service.ServicoDeRecuperacao;
+import com.fatec.ragp.model.PerguntaRequest;
+import com.fatec.ragp.model.SegmentoResponse;
+import dev.langchain4j.data.segment.TextSegment;
+import java.util.List;
 
 /**
  * O processo de RAG é dividido em três etapas: INDEXAÇÃO, RECUPERAÇÃO e GERAÇÃO.
@@ -22,9 +28,11 @@ import com.fatec.ragp.service.ServicoDeIndexacao;
 @RequestMapping("/api/rag")
 public class RagController {
     private final ServicoDeIndexacao indexacao;
-
-    public RagController(ServicoDeIndexacao indexacao) {
+    private final ServicoDeRecuperacao servicoDeRecuperacao;
+    private final Logger logger = LogManager.getLogger(this.getClass());
+    public RagController(ServicoDeIndexacao indexacao, ServicoDeRecuperacao servicoDeRecuperacao) {
         this.indexacao = indexacao;
+        this.servicoDeRecuperacao = servicoDeRecuperacao;
     }
 
     @PostMapping("/upload")
@@ -43,5 +51,21 @@ public class RagController {
             return ResponseEntity.internalServerError()
                     .body("Erro ao indexar o documento: " + e.getMessage());
         }
+    }
+    @PostMapping("/consulta")
+    public ResponseEntity<List<SegmentoResponse>> consultaDocument(@RequestBody PerguntaRequest request) {
+        logger.info(">>>>>> RagController - Recebida requisição de consulta.");
+
+        if (request == null || request.pergunta() == null || request.pergunta().isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        List<TextSegment> segmentos = servicoDeRecuperacao.recuperarSegmentos(request.pergunta());
+
+        List<SegmentoResponse> resposta = segmentos.stream()
+                .map(seg -> new SegmentoResponse(seg.text(), seg.metadata().toMap()))
+                .toList();
+
+        return ResponseEntity.ok(resposta);
     }
 }
