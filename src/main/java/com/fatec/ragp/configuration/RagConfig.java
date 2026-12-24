@@ -86,16 +86,7 @@ public class RagConfig {
         logger.info(">>>>>> Configurando modelo de embedding local: AllMiniLmL6V2");
         return new AllMiniLmL6V2EmbeddingModel();
     }
-
-    @Bean
-    public EmbeddingStoreIngestor embeddingStoreIngestor(EmbeddingModel embeddingModel,
-            EmbeddingStore<TextSegment> embeddingStore) {
-        return EmbeddingStoreIngestor.builder()
-                .documentSplitter(DocumentSplitters.recursive(chunkSize, chunkOverlap))
-                .embeddingModel(embeddingModel)
-                .embeddingStore(embeddingStore)
-                .build();
-    }
+    
 
     @Bean
     public ContentRetriever contentRetriever(EmbeddingStore<TextSegment> embeddingStore,

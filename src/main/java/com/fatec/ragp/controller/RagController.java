@@ -14,7 +14,11 @@ import com.fatec.ragp.service.ServicoDeRecuperacao;
 import com.fatec.ragp.model.PerguntaRequest;
 import com.fatec.ragp.model.SegmentoResponse;
 import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.store.embedding.EmbeddingMatch;
+
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * O processo de RAG é dividido em três etapas: INDEXAÇÃO, RECUPERAÇÃO e GERAÇÃO.
@@ -28,11 +32,11 @@ import java.util.List;
 @RequestMapping("/api/rag")
 public class RagController {
     private final ServicoDeIndexacao indexacao;
-    private final ServicoDeRecuperacao servicoDeRecuperacao;
+    private final ServicoDeRecuperacao recuperacao;
     private final Logger logger = LogManager.getLogger(this.getClass());
-    public RagController(ServicoDeIndexacao indexacao, ServicoDeRecuperacao servicoDeRecuperacao) {
+    public RagController(ServicoDeIndexacao indexacao, ServicoDeRecuperacao recuperacao) {
         this.indexacao = indexacao;
-        this.servicoDeRecuperacao = servicoDeRecuperacao;
+        this.recuperacao = recuperacao;
     }
 
     @PostMapping("/upload")
@@ -52,20 +56,24 @@ public class RagController {
                     .body("Erro ao indexar o documento: " + e.getMessage());
         }
     }
-    @PostMapping("/consulta")
+   @PostMapping("/consulta")
     public ResponseEntity<List<SegmentoResponse>> consultaDocument(@RequestBody PerguntaRequest request) {
-        logger.info(">>>>>> RagController - Recebida requisição de consulta.");
+    logger.info(">>>>>> RagController - Recebida requisição de consulta.");
 
-        if (request == null || request.pergunta() == null || request.pergunta().isBlank()) {
-            return ResponseEntity.badRequest().build();
-        }
+    if (request == null || request.pergunta() == null || request.pergunta().isBlank()) {
+        return ResponseEntity.badRequest().build();
+    }
 
-        List<TextSegment> segmentos = servicoDeRecuperacao.recuperarSegmentos(request.pergunta());
+    List<EmbeddingMatch<TextSegment>> matches = recuperacao.recuperarSegmentos(request.pergunta());
 
-        List<SegmentoResponse> resposta = segmentos.stream()
-                .map(seg -> new SegmentoResponse(seg.text(), seg.metadata().toMap()))
-                .toList();
+    List<SegmentoResponse> resposta = matches.stream()
+            .map(match -> {
+                Map<String, Object> metadata = new HashMap<>(match.embedded().metadata().toMap());
+                metadata.put("score", match.score());
+                return new SegmentoResponse(match.embedded().text(), metadata);
+            })
+            .toList();
 
-        return ResponseEntity.ok(resposta);
+    return ResponseEntity.ok(resposta);
     }
 }

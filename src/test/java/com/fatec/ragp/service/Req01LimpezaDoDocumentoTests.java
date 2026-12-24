@@ -1,4 +1,4 @@
-package com.fatec.ragp.controller;
+package com.fatec.ragp.service;
 
 import com.fatec.ragp.service.Limpeza;
 import dev.langchain4j.data.document.Document;

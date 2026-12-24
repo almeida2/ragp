@@ -1,52 +1,63 @@
 package com.fatec.ragp.service;
 
 import java.io.InputStream;
+import java.util.List;
+
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.springframework.stereotype.Service;
 
-
 import dev.langchain4j.data.document.Document;
 import dev.langchain4j.data.document.parser.apache.tika.ApacheTikaDocumentParser;
-import dev.langchain4j.store.embedding.EmbeddingStoreIngestor;
+import dev.langchain4j.data.embedding.Embedding;
+import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.model.embedding.EmbeddingModel;
+import dev.langchain4j.store.embedding.EmbeddingStore;
 
-/**
- * Responsavel por processar e indexar os documentos para que eles possam ser
- * posteriormente consultados pela IA.
- * Faz parte do Ciclo RAG - Etapa de INDEXAÇÃO.
- */
 @Service
 public class ServicoDeIndexacao {
 
-    private final EmbeddingStoreIngestor ingestor;
     private final Limpeza limpezaDoDocumento;
+    private final Segmentacao segmentacao;
+    private final EmbeddingModel embeddingModel;
+    private final EmbeddingStore<TextSegment> embeddingStore;
     private final Logger logger = LogManager.getLogger(this.getClass());
 
-    public ServicoDeIndexacao(EmbeddingStoreIngestor ingestor, Limpeza limpezaDoDocumento) {
-        this.ingestor = ingestor;
+    public ServicoDeIndexacao(Limpeza limpezaDoDocumento, Segmentacao segmentacao, EmbeddingModel embeddingModel, EmbeddingStore<TextSegment> embeddingStore) {
         this.limpezaDoDocumento = limpezaDoDocumento;
+        this.segmentacao = segmentacao;
+        this.embeddingModel = embeddingModel;
+        this.embeddingStore = embeddingStore;
     }
 
     public void ingestDocument(InputStream dataStream) {
         logger.info(">>>>>> Indexação (Indexing) - Iniciando...");
         try {
+            // 1. Parse do documento
             Document rawDocument = new ApacheTikaDocumentParser().parse(dataStream);
-            
-            // Fase de limpeza
+
+            // 2. Limpeza
             Document cleanDocument = limpezaDoDocumento.clean(rawDocument);
 
-            // Ingestão (DocumentSplitter -> EmbeddingModel -> EmbeddingStore)
-            ingestor.ingest(cleanDocument);
+            // 3. Segmentação (DocumentSplitter)
+            List<TextSegment> segments = segmentacao.segmentar(cleanDocument);
+
+            // 4. Geração de Embeddings (EmbeddingModel)
+            List<Embedding> embeddings = embeddingModel.embedAll(segments).content();
+
+            // 5. Armazenamento (EmbeddingStore)
+            embeddingStore.addAll(embeddings, segments);
 
             if (logger.isInfoEnabled()) {
                 logger.info(
-                    ">>>>>> ServicoDeIndexacao - Indexação embedding na memoria concluídos. Caracteres originais: {} | Caracteres limpos: {}",
+                    ">>>>>> ServicoDeIndexacao - Indexação concluída. Originais: {} | Limpos: {} | Chunks: {}",
                     rawDocument.text().length(),
-                    cleanDocument.text().length()
+                    cleanDocument.text().length(),
+                    segments.size()
                 );
             }
         } catch (IllegalArgumentException e) {
-            logger.warn(">>>>>> ServicoDeIndexacao - documento ignorado na limpeza: {}", e.getMessage());
+            logger.warn(">>>>>> ServicoDeIndexacao - documento ignorado na limpeza/segmentação: {}", e.getMessage());
             throw e;
         } catch (RuntimeException e) {
             logger.error(">>>>>> ServicoDeIndexacao - erro ao indexar o documento. {}", e.getMessage());
