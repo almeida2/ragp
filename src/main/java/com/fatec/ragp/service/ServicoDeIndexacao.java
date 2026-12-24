@@ -22,7 +22,9 @@ public class ServicoDeIndexacao {
     private final EmbeddingModel embeddingModel;
     private final EmbeddingStore<TextSegment> embeddingStore;
     private final Logger logger = LogManager.getLogger(this.getClass());
-
+    /**
+     * Construtor da classe ServicoDeIndexacao - injecao de dependencia dos beans configurados no RagConfig
+     */
     public ServicoDeIndexacao(Limpeza limpezaDoDocumento, Segmentacao segmentacao, EmbeddingModel embeddingModel, EmbeddingStore<TextSegment> embeddingStore) {
         this.limpezaDoDocumento = limpezaDoDocumento;
         this.segmentacao = segmentacao;
@@ -42,10 +44,10 @@ public class ServicoDeIndexacao {
             // 3. Segmentação (DocumentSplitter)
             List<TextSegment> segments = segmentacao.segmentar(cleanDocument);
 
-            // 4. Geração de Embeddings (EmbeddingModel)
+            // 4. Geração de Embeddings (EmbeddingModel) vetorização do texto sob consulta
             List<Embedding> embeddings = embeddingModel.embedAll(segments).content();
 
-            // 5. Armazenamento (EmbeddingStore)
+            // 5. Armazenamento (EmbeddingStore) armazenamento do texto no componente de memoria
             embeddingStore.addAll(embeddings, segments);
 
             if (logger.isInfoEnabled()) {
