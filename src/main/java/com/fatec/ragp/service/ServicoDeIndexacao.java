@@ -18,14 +18,14 @@ import dev.langchain4j.store.embedding.EmbeddingStore;
 public class ServicoDeIndexacao {
 
     private final Limpeza limpezaDoDocumento;
-    private final Segmentacao segmentacao;
+    private final SegmentadorDocumento segmentacao;
     private final EmbeddingModel embeddingModel;
     private final EmbeddingStore<TextSegment> embeddingStore;
     private final Logger logger = LogManager.getLogger(this.getClass());
     /**
      * Construtor da classe ServicoDeIndexacao - injecao de dependencia dos beans configurados no RagConfig
      */
-    public ServicoDeIndexacao(Limpeza limpezaDoDocumento, Segmentacao segmentacao, EmbeddingModel embeddingModel, EmbeddingStore<TextSegment> embeddingStore) {
+    public ServicoDeIndexacao(Limpeza limpezaDoDocumento, SegmentadorDocumento segmentacao, EmbeddingModel embeddingModel, EmbeddingStore<TextSegment> embeddingStore) {
         this.limpezaDoDocumento = limpezaDoDocumento;
         this.segmentacao = segmentacao;
         this.embeddingModel = embeddingModel;
@@ -37,12 +37,12 @@ public class ServicoDeIndexacao {
         try {
             // 1. Parse do documento
             Document rawDocument = new ApacheTikaDocumentParser().parse(dataStream);
-
+            // pipeline RAG (Limpeza -> Segmentacao -> EmbeddingModel -> EmbeddingStore)
             // 2. Limpeza
             Document cleanDocument = limpezaDoDocumento.clean(rawDocument);
-
+            
             // 3. Segmentação (DocumentSplitter)
-            List<TextSegment> segments = segmentacao.segmentar(cleanDocument);
+            List<TextSegment> segments = segmentacao.extrairSegmentos(cleanDocument);
 
             // 4. Geração de Embeddings (EmbeddingModel) vetorização do texto sob consulta
             List<Embedding> embeddings = embeddingModel.embedAll(segments).content();

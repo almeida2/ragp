@@ -54,7 +54,7 @@ class Req01UploadDeArquivosTests {
                 response.getBody()
         );
     }
-     @Test
+    @Test
     void ct02_upload_de_arquivo_pdf_com_sucesso() {
         Path arquivo = Path.of(System.getProperty("arquivo", "F:\\data_set\\rag\\teste_de_softwarepag1.pdf"));
         assertTrue(Files.isRegularFile(arquivo), () -> "Arquivo não encontrado: " + arquivo.toAbsolutePath());

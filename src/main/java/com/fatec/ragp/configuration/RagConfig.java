@@ -77,8 +77,8 @@ public class RagConfig {
                 .build();
     }
     /**
-     * Existem conflitos de API entre versões beta do LangChain4j, o DocumentSplitters.recursive funciona  
-     * medindo por caracteres. Para o AllMiniLmL6V2 (limite de 256 tokens), uma média segura é 1 token ≈ 3 a 4 caracteres na lingua portuguesa
+     * Existem conflitos de API entre versões beta do LangChain4j utilizando o DocumentSplitters.recursive.
+     * Para o AllMiniLmL6V2 (limite de 256 tokens), uma média segura é 1 token ≈ 3 a 4 caracteres na lingua portuguesa
      * @return
      */
     @Bean
@@ -100,15 +100,6 @@ public class RagConfig {
     }
   
 
-   @Bean
-    public DocumentSplitter documentSplitter() {
-        // 600 caracteres (~150 a 200 tokens) com sobreposição de 100 caracteres (~25 a 30 tokens)
-        return DocumentSplitters.recursive(600, 100);
-    }
-
-  
-
- 
     @Bean
     public ObjectMapper objectMapper() {
         return new ObjectMapper();
