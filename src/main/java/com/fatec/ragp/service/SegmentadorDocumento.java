@@ -1,24 +1,22 @@
 package com.fatec.ragp.service;
 
+import java.util.ArrayList;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import dev.langchain4j.data.document.Document;
-import dev.langchain4j.data.document.DocumentSplitter;
-import dev.langchain4j.data.document.splitter.DocumentSplitters;
+import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
-import dev.langchain4j.model.embedding.onnx.HuggingFaceTokenizer; // ou TokenCountEstimator
+import dev.langchain4j.model.embedding.onnx.HuggingFaceTokenizer;
+import dev.langchain4j.model.embedding.EmbeddingModel;
 
 /**
- * Classe responsável por segmentar documentos em partes menores (chunks) para facilitar a indexação e recuperação.
- * Utiliza um tokenizador compatível com BERT/WordPiece para garantir que os segmentos respeitem limites de tamanho 
- * em tokens, evitando cortes abruptos no meio de palavras ou frases.
- * A segmentação é feita de forma recursiva, permitindo sobreposição entre os segmentos para manter contexto e melhorar 
- * a qualidade das respostas geradas posteriormente.
- * Como o AllMiniLmL6V2EmbeddingModel tem uma janela de contexto de 256 tokens, usar 200 tokens de tamanho máximo e 30 tokens 
- * de overlap oferece uma folga segura de 56 tokens (absorvendo tokens especiais como [CLS] e [SEP] adicionados pelo modelo 
- * e eventuais variações de tokenização).
+ * Segmenta documentos usando limites compatíveis com o modelo de embeddings Ollama bge-m3.
+ * A segmentação combina proximidade semântica entre unidades de texto com limites seguros
+ * de tamanho e overlap em tokens.
  */
 
 @Component
@@ -26,28 +24,180 @@ public class SegmentadorDocumento {
 
     
 
-    private static final int MAX_SEGMENT_SIZE_IN_TOKENS = 200;
-    private static final int MAX_OVERLAP_SIZE_IN_TOKENS = 30;
+    private final EmbeddingModel embeddingModel;
+    private final HuggingFaceTokenizer tokenizer;
+    private final int maxSegmentSizeInTokens;
+    private final int maxOverlapSizeInTokens;
+    private final double semanticSimilarityThreshold;
 
-    private final DocumentSplitter splitter;
-
-    public SegmentadorDocumento() {
-        // Tokenizador compatível com BERT/WordPiece (mesma família do all-MiniLM-L6-v2)
-        // ele garante que o texto chegue ao modelo de embedding íntegro, bem fatiado e na mesma "língua" estrutural que o modelo espera.
-        HuggingFaceTokenizer tokenizer = new HuggingFaceTokenizer();
-
-        this.splitter = DocumentSplitters.recursive(
-            MAX_SEGMENT_SIZE_IN_TOKENS,
-            MAX_OVERLAP_SIZE_IN_TOKENS,
-            tokenizer
-        );
+    @Autowired
+    public SegmentadorDocumento(
+            EmbeddingModel embeddingModel,
+            @Value("${app.ai.rag.chunk-size:512}") int maxSegmentSizeInTokens,
+            @Value("${app.ai.rag.chunk-overlap:50}") int maxOverlapSizeInTokens,
+            @Value("${app.ai.rag.semantic-similarity-threshold:0.75}") double semanticSimilarityThreshold) {
+        this.embeddingModel = embeddingModel;
+        this.tokenizer = new HuggingFaceTokenizer();
+        this.maxSegmentSizeInTokens = maxSegmentSizeInTokens;
+        this.maxOverlapSizeInTokens = maxOverlapSizeInTokens;
+        this.semanticSimilarityThreshold = semanticSimilarityThreshold;
     }
 
     public List<TextSegment> extrairSegmentos(Document documento) {
         if (documento == null || documento.text() == null || documento.text().isBlank()) {
             throw new IllegalArgumentException("Documento inválido ou vazio para segmentação.");
         }
-        // a segmentação é feita de forma recursiva, respeitando o limite de tokens (200) e permitindo sobreposição entre os segmentos (30)
-        return splitter.split(documento);
+
+        List<TextSegment> segmentos = new ArrayList<>();
+        List<String> unidades = dividirEmUnidades(documento.text());
+        List<String> chunkAtual = new ArrayList<>();
+        Embedding embeddingAnterior = null;
+
+        for (String unidade : unidades) {
+            List<String> candidato = new ArrayList<>(chunkAtual);
+            candidato.add(unidade);
+
+            boolean excedeuLimite = tokenCount(String.join(" ", candidato)) > maxSegmentSizeInTokens;
+            boolean mudouAssunto = false;
+            if (!chunkAtual.isEmpty()) {
+                if (!excedeuLimite) {
+                    Embedding embeddingUnidade = gerarEmbedding(unidade);
+                    String textoAtual = String.join(" ", chunkAtual);
+                    Embedding embeddingAtual = embeddingAnterior != null
+                            ? embeddingAnterior
+                            : gerarEmbedding(textoAtual);
+                    mudouAssunto = similaridadeCoseno(embeddingAtual, embeddingUnidade)
+                            < semanticSimilarityThreshold;
+                    embeddingAnterior = embeddingUnidade;
+                }
+            } else {
+                embeddingAnterior = gerarEmbedding(unidade);
+            }
+
+            if ((excedeuLimite || mudouAssunto) && !chunkAtual.isEmpty()) {
+                adicionarSegmento(segmentos, String.join(" ", chunkAtual), documento);
+                chunkAtual = obterOverlap(chunkAtual);
+                if (!chunkAtual.isEmpty()) {
+                    embeddingAnterior = gerarEmbedding(String.join(" ", chunkAtual));
+                } else {
+                    embeddingAnterior = null;
+                }
+            }
+
+            candidato = new ArrayList<>(chunkAtual);
+            candidato.add(unidade);
+            chunkAtual = candidato;
+        }
+
+        if (!chunkAtual.isEmpty()) {
+            adicionarSegmento(segmentos, String.join(" ", chunkAtual), documento);
+        }
+
+        return segmentos;
+    }
+
+    private List<String> dividirEmUnidades(String texto) {
+        List<String> unidades = new ArrayList<>();
+        String textoNormalizado = texto.trim();
+        StringBuilder fraseAtual = new StringBuilder();
+
+        for (int i = 0; i < textoNormalizado.length(); i++) {
+            char caractere = textoNormalizado.charAt(i);
+            fraseAtual.append(caractere);
+
+            if (caractere == '.' || caractere == '!' || caractere == '?'
+                    || caractere == '\n' || caractere == '\r') {
+                adicionarUnidade(unidades, fraseAtual.toString());
+                fraseAtual.setLength(0);
+            }
+        }
+        adicionarUnidade(unidades, fraseAtual.toString());
+
+        return unidades;
+    }
+
+    private void adicionarUnidade(List<String> unidades, String texto) {
+        String unidade = texto.trim();
+        if (unidade.isEmpty()) {
+            return;
+        }
+
+        if (tokenCount(unidade) <= maxSegmentSizeInTokens) {
+            unidades.add(unidade);
+        } else {
+            List<String> palavras = List.of(unidade.split("\\s+"));
+            List<String> bloco = new ArrayList<>();
+            for (String palavra : palavras) {
+                List<String> candidato = new ArrayList<>(bloco);
+                candidato.add(palavra);
+                if (tokenCount(String.join(" ", candidato)) <= maxSegmentSizeInTokens / 8) {
+                    bloco = candidato;
+                } else {
+                    unidades.add(String.join(" ", bloco));
+                    bloco = new ArrayList<>(List.of(palavra));
+                }
+            }
+            if (!bloco.isEmpty()) {
+                unidades.add(String.join(" ", bloco));
+            }
+        }
+    }
+
+    private List<String> obterOverlap(List<String> unidades) {
+        String texto = String.join(" ", unidades);
+        List<String> palavras = List.of(texto.split("\\s+"));
+        List<String> overlapPalavras = new ArrayList<>();
+
+        for (int i = palavras.size() - 1; i >= 0; i--) {
+            List<String> candidato = new ArrayList<>();
+            candidato.add(palavras.get(i));
+            candidato.addAll(overlapPalavras);
+            String textoCandidato = String.join(" ", candidato);
+            if (tokenCount(textoCandidato) <= maxOverlapSizeInTokens) {
+                overlapPalavras.clear();
+                overlapPalavras.add(palavras.get(i));
+                overlapPalavras.addAll(candidato.subList(1, candidato.size()));
+            } else {
+                break;
+            }
+        }
+
+        return overlapPalavras.isEmpty()
+                ? List.of()
+                : List.of(String.join(" ", overlapPalavras));
+    }
+
+    private Embedding gerarEmbedding(String texto) {
+        return embeddingModel.embedAll(List.of(TextSegment.from(texto))).content().get(0);
+    }
+
+    private double similaridadeCoseno(Embedding primeiro, Embedding segundo) {
+        float[] vetorA = primeiro.vector();
+        float[] vetorB = segundo.vector();
+        int tamanho = Math.min(vetorA.length, vetorB.length);
+
+        double produto = 0.0;
+        double normaA = 0.0;
+        double normaB = 0.0;
+        for (int i = 0; i < tamanho; i++) {
+            produto += vetorA[i] * vetorB[i];
+            normaA += vetorA[i] * vetorA[i];
+            normaB += vetorB[i] * vetorB[i];
+        }
+
+        if (normaA == 0.0 || normaB == 0.0) {
+            return 0.0;
+        }
+        return produto / (Math.sqrt(normaA) * Math.sqrt(normaB));
+    }
+
+    private int tokenCount(String texto) {
+        return tokenizer.estimateTokenCountInText(texto);
+    }
+
+    private void adicionarSegmento(List<TextSegment> segmentos, String texto, Document documento) {
+        var metadata = documento.metadata().copy();
+        metadata.put("index", String.valueOf(segmentos.size()));
+        segmentos.add(TextSegment.from(texto, metadata));
     }
 }

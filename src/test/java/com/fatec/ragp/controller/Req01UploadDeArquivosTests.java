@@ -21,8 +21,9 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
 /**
- * Objetivo - verificar se o endpoint de upload de arquivos está funcionando corretamente.
- * O RestClient permite exercitar o consumo real de HTTP no código da aplicação: monta requests (get(), post(), etc.), 
+ * Objetivo - Testes de integracao de componentes nao IA. Verificar se o endpoint de upload de arquivos está funcionando corretamente.
+ * Simula um cliente real acessando o endpoint de upload de arquivos (similar ao POSTMAN), verificando se o arquivo é indexado com sucesso. O RestClient 
+ * permite exercitar o consumo real de HTTP no código da aplicação: monta requests (get(), post(), etc.), 
  * aplica ClientHttpRequestFactory, headers padrão, cookies e conversores de mensagem.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)

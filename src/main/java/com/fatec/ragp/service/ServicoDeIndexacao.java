@@ -42,14 +42,15 @@ public class ServicoDeIndexacao {
             Document cleanDocument = limpezaDoDocumento.clean(rawDocument);
             
             // 3. Segmentação (DocumentSplitter)
+            logger.warn(">>>>>> Segmentação do documento em chunks ...");
             List<TextSegment> segments = segmentacao.extrairSegmentos(cleanDocument);
 
             // 4. Geração de Embeddings (EmbeddingModel) vetorização do texto sob consulta
             List<Embedding> embeddings = embeddingModel.embedAll(segments).content();
-
-            // 5. Armazenamento (EmbeddingStore) armazenamento do texto no componente de memoria
+            logger.warn(">>>>>> Incorporacao dos embeddings ...");
+            // 5. Armazenamento (EmbeddingStore) armazenamento dos vetores no componente de memoria
             embeddingStore.addAll(embeddings, segments);
-
+            logger.warn(">>>>>> Armazenamento na memoria ...");
             if (logger.isInfoEnabled()) {
                 logger.info(
                     ">>>>>> ServicoDeIndexacao - Indexação concluída. Originais: {} | Limpos: {} | Chunks: {}",
