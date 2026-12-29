@@ -31,6 +31,9 @@ class Req01UploadDeArquivosTests {
 
     @LocalServerPort
     private int port;
+    /**
+     * Objetivo - Testar o endpoint de upload de arquivos, simulando um cliente real (similar ao POSTMAN), verificando se um arquivo do tipo texto é indexado com sucesso.
+     */
 
     @Test
     void ct01_upload_de_arquivo_texto_com_sucesso() {
@@ -55,6 +58,9 @@ class Req01UploadDeArquivosTests {
                 response.getBody()
         );
     }
+     /**
+     * Objetivo - Testar o endpoint de upload de arquivos, simulando um cliente real (similar ao POSTMAN), verificando se um arquivo do tipo PDF é indexado com sucesso.
+     */
     @Test
     void ct02_upload_de_arquivo_pdf_com_sucesso() {
         Path arquivo = Path.of(System.getProperty("arquivo", "F:\\data_set\\rag\\teste_de_softwarepag1.pdf"));

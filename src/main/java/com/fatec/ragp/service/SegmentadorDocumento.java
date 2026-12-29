@@ -3,6 +3,8 @@ package com.fatec.ragp.service;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -15,21 +17,18 @@ import dev.langchain4j.model.embedding.EmbeddingModel;
 
 /**
  * Segmenta documentos usando limites compatíveis com o modelo de embeddings Ollama bge-m3.
- * A segmentação combina proximidade semântica entre unidades de texto com limites seguros
+ * A segmentação combina proximidade semântica (semantic chunking) entre unidades de texto com limites seguros
  * de tamanho e overlap em tokens.
  */
 
 @Component
 public class SegmentadorDocumento {
-
-    
-
     private final EmbeddingModel embeddingModel;
     private final HuggingFaceTokenizer tokenizer;
     private final int maxSegmentSizeInTokens;
     private final int maxOverlapSizeInTokens;
     private final double semanticSimilarityThreshold;
-
+    private final Logger logger = LogManager.getLogger(this.getClass());
     @Autowired
     public SegmentadorDocumento(
             EmbeddingModel embeddingModel,
@@ -42,6 +41,10 @@ public class SegmentadorDocumento {
         this.maxOverlapSizeInTokens = maxOverlapSizeInTokens;
         this.semanticSimilarityThreshold = semanticSimilarityThreshold;
     }
+    /**
+     * Extrai segmentos de texto de um documento, respeitando limites de tamanho e similaridade semântica.
+     * @param documento O documento a ser segmentado.
+     */
 
     public List<TextSegment> extrairSegmentos(Document documento) {
         if (documento == null || documento.text() == null || documento.text().isBlank()) {
@@ -49,7 +52,7 @@ public class SegmentadorDocumento {
         }
 
         List<TextSegment> segmentos = new ArrayList<>();
-        List<String> unidades = dividirEmUnidades(documento.text());
+        List<String> unidades = dividirEmUnidades(documento.text());  //chama o metodo para dividir em unidades
         List<String> chunkAtual = new ArrayList<>();
         Embedding embeddingAnterior = null;
 
@@ -66,8 +69,9 @@ public class SegmentadorDocumento {
                     Embedding embeddingAtual = embeddingAnterior != null
                             ? embeddingAnterior
                             : gerarEmbedding(textoAtual);
-                    mudouAssunto = similaridadeCoseno(embeddingAtual, embeddingUnidade)
-                            < semanticSimilarityThreshold;
+                   //analisa por similaridade de cosseno se houve mudança de assunto entre o embedding atual e o embedding da unidade
+                   //queda brusca na similaridade (pico de distância) → indica uma transição de tema.
+                    mudouAssunto = similaridadeCoseno(embeddingAtual, embeddingUnidade) < semanticSimilarityThreshold;
                     embeddingAnterior = embeddingUnidade;
                 }
             } else {
@@ -95,18 +99,24 @@ public class SegmentadorDocumento {
 
         return segmentos;
     }
-
+    /**
+     * Divide o texto em unidades menores com base em pontuação e quebras de linha.
+     * Cada unidade é verificada para garantir que não exceda o limite máximo de tokens.
+     * Se uma unidade for muito grande, ela será dividida em blocos menores.
+     * @param texto O texto a ser dividido em unidades.
+     * @return Lista de unidades de texto.
+     */
     private List<String> dividirEmUnidades(String texto) {
         List<String> unidades = new ArrayList<>();
         String textoNormalizado = texto.trim();
         StringBuilder fraseAtual = new StringBuilder();
-
+        
+        logger.info(">>>>>> SegmentadorDocumento - Divide o texto em unidades menores com base em pontuação e quebras de linha....");
         for (int i = 0; i < textoNormalizado.length(); i++) {
             char caractere = textoNormalizado.charAt(i);
             fraseAtual.append(caractere);
 
-            if (caractere == '.' || caractere == '!' || caractere == '?'
-                    || caractere == '\n' || caractere == '\r') {
+            if (caractere == '.' || caractere == '!' || caractere == '?' || caractere == '\n' || caractere == '\r') {
                 adicionarUnidade(unidades, fraseAtual.toString());
                 fraseAtual.setLength(0);
             }
@@ -115,8 +125,14 @@ public class SegmentadorDocumento {
 
         return unidades;
     }
-
+    /**
+     * Adiciona uma unidade de texto à lista de unidades, garantindo que não exceda o limite máximo de tokens.
+     * Se a unidade for muito grande, ela será dividida em blocos menores.
+     * @param unidades
+     * @param texto
+     */
     private void adicionarUnidade(List<String> unidades, String texto) {
+        logger.info(">>>>>> SegmentadorDocumento - Adiciona uma unidade de texto à lista de unidades...");
         String unidade = texto.trim();
         if (unidade.isEmpty()) {
             return;
@@ -142,12 +158,16 @@ public class SegmentadorDocumento {
             }
         }
     }
-
+    /**
+     * Obtém o overlap entre unidades de texto, garantindo que o tamanho do overlap não exceda o limite máximo de tokens.
+     * @param unidades
+     * @return Lista de palavras que formam o overlap.
+     */
     private List<String> obterOverlap(List<String> unidades) {
         String texto = String.join(" ", unidades);
         List<String> palavras = List.of(texto.split("\\s+"));
         List<String> overlapPalavras = new ArrayList<>();
-
+        logger.info(">>>>>> SegmentadorDocumento - Obtém o overlap entre unidades de texto...");
         for (int i = palavras.size() - 1; i >= 0; i--) {
             List<String> candidato = new ArrayList<>();
             candidato.add(palavras.get(i));
@@ -166,11 +186,24 @@ public class SegmentadorDocumento {
                 ? List.of()
                 : List.of(String.join(" ", overlapPalavras));
     }
-
+    /**
+     * Gera um embedding para o texto fornecido usando o modelo de embeddings configurado.
+     * @param texto O texto para o qual o embedding será gerado.
+     * @return O embedding gerado.
+     */
     private Embedding gerarEmbedding(String texto) {
+        logger.info(">>>>>> SegmentadorDocumento - Gera um embedding (vetor) para o texto fornecido....");
         return embeddingModel.embedAll(List.of(TextSegment.from(texto))).content().get(0);
     }
-
+    /**
+     * Calcula a similaridade do cosseno entre dois embeddings e divide onde houver mudança de assunto (semantic chunking).
+     * Diferente da divisão fixa (por número de caracteres ou tokens), onde um parágrafo ou raciocínio pode ser cortado ao meio, 
+     * a segmentação semântica respeita a coesão do significado.
+     * @param primeiro O primeiro embedding.
+     * @param segundo O segundo embedding.
+     * @return A similaridade do cosseno entre os dois embeddings.
+     * 
+     */
     private double similaridadeCoseno(Embedding primeiro, Embedding segundo) {
         float[] vetorA = primeiro.vector();
         float[] vetorB = segundo.vector();
@@ -190,11 +223,18 @@ public class SegmentadorDocumento {
         }
         return produto / (Math.sqrt(normaA) * Math.sqrt(normaB));
     }
-
+    /**
+     * Conta o número de tokens em um texto usando o tokenizer configurado.
+     * @param texto O texto para o qual contar os tokens.
+     * @return O número de tokens no texto.
+     */
     private int tokenCount(String texto) {
         return tokenizer.estimateTokenCountInText(texto);
     }
-
+    /**
+     * Adiciona um segmento de texto à lista de segmentos, preservando os metadados do documento original.
+     * @param segmentos A lista de segmentos onde o novo segmento será adicionado.
+     */
     private void adicionarSegmento(List<TextSegment> segmentos, String texto, Document documento) {
         var metadata = documento.metadata().copy();
         metadata.put("index", String.valueOf(segmentos.size()));

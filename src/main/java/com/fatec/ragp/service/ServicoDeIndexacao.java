@@ -35,9 +35,10 @@ public class ServicoDeIndexacao {
     public void ingestDocument(InputStream dataStream) {
         logger.info(">>>>>> Indexação (Indexing) - Iniciando...");
         try {
+            // pipeline RAG (Parseamento -> Limpeza -> Segmentacao -> EmbeddingModel -> EmbeddingStore)
             // 1. Parse do documento
             Document rawDocument = new ApacheTikaDocumentParser().parse(dataStream);
-            // pipeline RAG (Limpeza -> Segmentacao -> EmbeddingModel -> EmbeddingStore)
+            
             // 2. Limpeza
             Document cleanDocument = limpezaDoDocumento.clean(rawDocument);
             
