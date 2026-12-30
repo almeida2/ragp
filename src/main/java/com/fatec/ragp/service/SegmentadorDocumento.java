@@ -12,8 +12,8 @@ import org.springframework.stereotype.Component;
 import dev.langchain4j.data.document.Document;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
-import dev.langchain4j.model.embedding.onnx.HuggingFaceTokenizer;
 import dev.langchain4j.model.embedding.EmbeddingModel;
+import dev.langchain4j.model.embedding.onnx.HuggingFaceTokenizer;
 
 /**
  * Segmenta documentos usando limites compatíveis com o modelo de embeddings Ollama bge-m3.
@@ -23,6 +23,8 @@ import dev.langchain4j.model.embedding.EmbeddingModel;
 
 @Component
 public class SegmentadorDocumento {
+    private static final int EMBEDDING_BATCH_SIZE = 8;
+
     private final EmbeddingModel embeddingModel;
     private final HuggingFaceTokenizer tokenizer;
     private final int maxSegmentSizeInTokens;
@@ -53,44 +55,32 @@ public class SegmentadorDocumento {
 
         List<TextSegment> segmentos = new ArrayList<>();
         List<String> unidades = dividirEmUnidades(documento.text());  //chama o metodo para dividir em unidades
+        List<Embedding> embeddings = gerarEmbeddings(unidades);
         List<String> chunkAtual = new ArrayList<>();
         Embedding embeddingAnterior = null;
 
-        for (String unidade : unidades) {
+        for (int i = 0; i < unidades.size(); i++) {
+            String unidade = unidades.get(i);
+            Embedding embeddingUnidade = embeddings.get(i);
             List<String> candidato = new ArrayList<>(chunkAtual);
             candidato.add(unidade);
 
             boolean excedeuLimite = tokenCount(String.join(" ", candidato)) > maxSegmentSizeInTokens;
             boolean mudouAssunto = false;
-            if (!chunkAtual.isEmpty()) {
-                if (!excedeuLimite) {
-                    Embedding embeddingUnidade = gerarEmbedding(unidade);
-                    String textoAtual = String.join(" ", chunkAtual);
-                    Embedding embeddingAtual = embeddingAnterior != null
-                            ? embeddingAnterior
-                            : gerarEmbedding(textoAtual);
-                   //analisa por similaridade de cosseno se houve mudança de assunto entre o embedding atual e o embedding da unidade
-                   //queda brusca na similaridade (pico de distância) → indica uma transição de tema.
-                    mudouAssunto = similaridadeCoseno(embeddingAtual, embeddingUnidade) < semanticSimilarityThreshold;
-                    embeddingAnterior = embeddingUnidade;
-                }
-            } else {
-                embeddingAnterior = gerarEmbedding(unidade);
+            if (!chunkAtual.isEmpty() && !excedeuLimite) {
+                mudouAssunto = similaridadeCoseno(embeddingAnterior, embeddingUnidade)
+                        < semanticSimilarityThreshold;
             }
 
             if ((excedeuLimite || mudouAssunto) && !chunkAtual.isEmpty()) {
                 adicionarSegmento(segmentos, String.join(" ", chunkAtual), documento);
                 chunkAtual = obterOverlap(chunkAtual);
-                if (!chunkAtual.isEmpty()) {
-                    embeddingAnterior = gerarEmbedding(String.join(" ", chunkAtual));
-                } else {
-                    embeddingAnterior = null;
-                }
             }
 
             candidato = new ArrayList<>(chunkAtual);
             candidato.add(unidade);
             chunkAtual = candidato;
+            embeddingAnterior = embeddingUnidade;
         }
 
         if (!chunkAtual.isEmpty()) {
@@ -111,7 +101,6 @@ public class SegmentadorDocumento {
         String textoNormalizado = texto.trim();
         StringBuilder fraseAtual = new StringBuilder();
         
-        logger.info(">>>>>> SegmentadorDocumento - Divide o texto em unidades menores com base em pontuação e quebras de linha....");
         for (int i = 0; i < textoNormalizado.length(); i++) {
             char caractere = textoNormalizado.charAt(i);
             fraseAtual.append(caractere);
@@ -132,7 +121,6 @@ public class SegmentadorDocumento {
      * @param texto
      */
     private void adicionarUnidade(List<String> unidades, String texto) {
-        logger.info(">>>>>> SegmentadorDocumento - Adiciona uma unidade de texto à lista de unidades...");
         String unidade = texto.trim();
         if (unidade.isEmpty()) {
             return;
@@ -167,7 +155,6 @@ public class SegmentadorDocumento {
         String texto = String.join(" ", unidades);
         List<String> palavras = List.of(texto.split("\\s+"));
         List<String> overlapPalavras = new ArrayList<>();
-        logger.info(">>>>>> SegmentadorDocumento - Obtém o overlap entre unidades de texto...");
         for (int i = palavras.size() - 1; i >= 0; i--) {
             List<String> candidato = new ArrayList<>();
             candidato.add(palavras.get(i));
@@ -191,9 +178,30 @@ public class SegmentadorDocumento {
      * @param texto O texto para o qual o embedding será gerado.
      * @return O embedding gerado.
      */
-    private Embedding gerarEmbedding(String texto) {
-        logger.info(">>>>>> SegmentadorDocumento - Gera um embedding (vetor) para o texto fornecido....");
-        return embeddingModel.embedAll(List.of(TextSegment.from(texto))).content().get(0);
+    private List<Embedding> gerarEmbeddings(List<String> unidades) {
+        List<Embedding> embeddings = new ArrayList<>(unidades.size());
+        for (int inicio = 0; inicio < unidades.size(); inicio += EMBEDDING_BATCH_SIZE) {
+            int fim = Math.min(inicio + EMBEDDING_BATCH_SIZE, unidades.size());
+            List<TextSegment> lote = unidades.subList(inicio, fim).stream()
+                    .map(TextSegment::from)
+                    .toList();
+            try {
+                embeddings.addAll(embeddingModel.embedAll(lote).content());
+            } catch (RuntimeException e) {
+                throw new IllegalStateException(
+                        "Falha ao gerar embeddings para as unidades " + (inicio + 1) + "-" + fim
+                                + " de " + unidades.size()
+                                + ". Verifique se o runner Ollama do modelo bge-m3 continua disponível.",
+                        e);
+            }
+        }
+
+        if (embeddings.size() != unidades.size()) {
+            throw new IllegalStateException(
+                    "O modelo de embedding retornou " + embeddings.size()
+                            + " vetores para " + unidades.size() + " unidades de texto.");
+        }
+        return embeddings;
     }
     /**
      * Calcula a similaridade do cosseno entre dois embeddings e divide onde houver mudança de assunto (semantic chunking).

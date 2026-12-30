@@ -1,12 +1,14 @@
 package com.fatec.ragp.service;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,8 +22,8 @@ import dev.langchain4j.model.embedding.onnx.HuggingFaceTokenizer;
 import dev.langchain4j.model.output.Response;
 
 /**
- * Objetivo - evitar o vies de automação (ou vies de complacencia) Testar os mecanismos da função SegmentadorDocumento, garantindo que ele respeite os limites de tokens e overlap entre chunks consecutivos.
- * Explorar o conceito de "golden dataset" para evitar o "vies de automação" considerando entrada de dados planejadas pela equipe de desenvolvimento.
+ * Objetivo - evitar o vies de automação (ou vies de complacencia) Testar os mecanismos da função SegmentadorDocumento, 
+ * garantindo que ele respeite os limites de tokens e overlap entre chunks consecutivos.
  */
 
 class Req03SegmentacaoTests {
@@ -31,15 +33,20 @@ class Req03SegmentacaoTests {
 
     private SegmentadorDocumento segmentacao;
     private HuggingFaceTokenizer tokenizer;
+    private EmbeddingModel embeddingModel;
 
     @BeforeEach
     void setUp() {
-        EmbeddingModel embeddingModel = mock(EmbeddingModel.class);
+        embeddingModel = mock(EmbeddingModel.class);
         when(embeddingModel.embedAll(anyList())).thenAnswer(invocation -> {
             List<TextSegment> segmentos = invocation.getArgument(0);
-            TextSegment segment = segmentos.get(0);
-            float valor = segment.text().contains("arquitetura") ? 1.0f : 0.5f;
-            return Response.from(List.of(Embedding.from(new float[]{valor, 0.0f})));
+            assertTrue(segmentos.size() <= 8, "O lote de embeddings excedeu 8 unidades");
+            return Response.from(segmentos.stream()
+                    .map(segment -> {
+                        float valor = segment.text().contains("arquitetura") ? 1.0f : 0.5f;
+                        return Embedding.from(new float[]{valor, 0.0f});
+                    })
+                    .toList());
         });
         segmentacao = new SegmentadorDocumento(
                 embeddingModel,
@@ -60,7 +67,7 @@ class Req03SegmentacaoTests {
 
         // Termos distintos evitam que uma substring repetida seja confundida com overlap real.
         StringBuilder texto = new StringBuilder();
-        for (int i = 1; i <= 1200; i++) {
+        for (int i = 1; i <= 2400; i++) {
             texto.append("termo").append(i).append(" ");
         }
         Document documento = Document.from(texto.toString());
@@ -95,18 +102,20 @@ class Req03SegmentacaoTests {
                             + " tokens (encontrado: " + tokensOverlap + ")"
             );
         }
+        verify(embeddingModel, atLeast(2)).embedAll(anyList());
     }
 
     @Test
     @DisplayName("Deve criar uma fronteira semântica quando embeddings consecutivos forem pouco similares")
     void deveRespeitarMudancaSemantica() {
         EmbeddingModel embeddingModel = mock(EmbeddingModel.class);
-        AtomicInteger chamada = new AtomicInteger();
         when(embeddingModel.embedAll(anyList())).thenAnswer(invocation -> {
-            float[] vetor = chamada.getAndIncrement() == 0
-                    ? new float[]{1.0f, 0.0f}
-                    : new float[]{-1.0f, 0.0f};
-            return Response.from(List.of(Embedding.from(vetor)));
+            List<TextSegment> segmentos = invocation.getArgument(0);
+            return Response.from(segmentos.stream()
+                    .map(segment -> segment.text().contains("Arquitetura")
+                            ? Embedding.from(new float[]{1.0f, 0.0f})
+                            : Embedding.from(new float[]{-1.0f, 0.0f}))
+                    .toList());
         });
 
         SegmentadorDocumento segmentadorSemantico =
@@ -122,6 +131,24 @@ class Req03SegmentacaoTests {
                 segmentos.size() >= 2,
                 "Esperava segmentação na mudança semântica. Segmentos encontrados: " + segmentos
         );
+    }
+
+    @Test
+    @DisplayName("Deve informar qual lote falhou quando o servidor de embeddings estiver indisponível")
+    void deveInformarLoteComFalhaNoEmbedding() {
+        EmbeddingModel embeddingModelIndisponivel = mock(EmbeddingModel.class);
+        when(embeddingModelIndisponivel.embedAll(anyList()))
+                .thenThrow(new RuntimeException("Ollama indisponível"));
+        SegmentadorDocumento segmentadorIndisponivel =
+                new SegmentadorDocumento(embeddingModelIndisponivel, MAX_TOKENS, OVERLAP_TOKENS, 0.75);
+
+        IllegalStateException erro = assertThrows(
+                IllegalStateException.class,
+                () -> segmentadorIndisponivel.extrairSegmentos(
+                        Document.from("Uma frase para testar falha no serviço Ollama.")));
+
+        assertTrue(erro.getMessage().contains("unidades 1-1 de 1"));
+        assertTrue(erro.getCause().getMessage().contains("Ollama indisponível"));
     }
 
     private static String extrairSobreposicaoLiteral(String anterior, String proximo) {
