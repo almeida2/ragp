@@ -1,6 +1,7 @@
 package com.fatec.ragp.service;
 
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.apache.logging.log4j.LogManager;
@@ -17,6 +18,7 @@ import dev.langchain4j.store.embedding.EmbeddingStore;
 
 @Service
 public class ServicoDeIndexacao {
+    private static final int EMBEDDING_BATCH_SIZE = 5;
 
     private final Limpeza limpezaDoDocumento;
     private final SegmentadorDocumento segmentacao;
@@ -48,10 +50,10 @@ public class ServicoDeIndexacao {
             List<TextSegment> segments = segmentacao.extrairSegmentos(cleanDocument);
             logger.info("Total de chunks gerados: {}", segments.size());
             if (!segments.isEmpty()) {
-                logger.info("Tamanho médio (chars) do 1º chunk: {}", segments.get(0).text().length());
+                logger.info("Tamanho (chars) do primeiro chunk: {}", segments.get(0).text().length());
             }
             // 4. Geração de Embeddings (EmbeddingModel) vetorização do texto sob consulta
-            List<Embedding> embeddings = embeddingModel.embedAll(segments).content();
+            List<Embedding> embeddings = gerarEmbeddings(segments);
             logger.warn(">>>>>> Incorporacao dos embeddings ...");
             // 5. Armazenamento (EmbeddingStore) armazenamento dos vetores no componente de memoria
             embeddingStore.addAll(embeddings, segments);
@@ -67,13 +69,32 @@ public class ServicoDeIndexacao {
         } catch (BlankDocumentException e) {
             logger.warn(">>>>>> ServicoDeIndexacao - documento ignorado na limpeza/segmentação: {}", e.getMessage());
             throw new IllegalArgumentException("O PDF não possui texto extraível. Envie um PDF pesquisável ou aplique OCR.", e);
-        }catch (IllegalArgumentException e) {
-            logger.error(">>>>>> ServicoDeIndexacao - erro ao indexar o documento. {}", e);
-            throw e;
-        } 
-        catch (RuntimeException e) {
-            logger.error(">>>>>> ServicoDeIndexacao - erro ao indexar o documento. {}", e);
+        } catch (RuntimeException e) {
+            logger.error(">>>>>> ServicoDeIndexacao - erro ao indexar o documento.", e);
             throw e;
         }
+    }
+
+    private List<Embedding> gerarEmbeddings(List<TextSegment> segments) {
+        List<Embedding> embeddings = new ArrayList<>(segments.size());
+        for (int inicio = 0; inicio < segments.size(); inicio += EMBEDDING_BATCH_SIZE) {
+            int fim = Math.min(inicio + EMBEDDING_BATCH_SIZE, segments.size());
+            List<TextSegment> lote = segments.subList(inicio, fim);
+            try {
+                List<Embedding> embeddingsDoLote = embeddingModel.embedAll(lote).content();
+                if (embeddingsDoLote.size() != lote.size()) {
+                    throw new IllegalStateException(
+                            "O modelo retornou " + embeddingsDoLote.size()
+                                    + " embeddings para " + lote.size() + " chunks.");
+                }
+                embeddings.addAll(embeddingsDoLote);
+            } catch (RuntimeException e) {
+                throw new IllegalStateException(
+                        "Falha ao gerar embeddings para os chunks " + (inicio + 1) + "-" + fim
+                                + " de " + segments.size() + ".",
+                        e);
+            }
+        }
+        return embeddings;
     }
 }

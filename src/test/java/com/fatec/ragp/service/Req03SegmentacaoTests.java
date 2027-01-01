@@ -40,7 +40,7 @@ class Req03SegmentacaoTests {
         embeddingModel = mock(EmbeddingModel.class);
         when(embeddingModel.embedAll(anyList())).thenAnswer(invocation -> {
             List<TextSegment> segmentos = invocation.getArgument(0);
-            assertTrue(segmentos.size() <= 8, "O lote de embeddings excedeu 8 unidades");
+            assertTrue(segmentos.size() <= 5, "O lote de embeddings excedeu 5 unidades");
             return Response.from(segmentos.stream()
                     .map(segment -> {
                         float valor = segment.text().contains("arquitetura") ? 1.0f : 0.5f;
