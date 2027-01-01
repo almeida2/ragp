@@ -23,7 +23,7 @@ import dev.langchain4j.model.embedding.onnx.HuggingFaceTokenizer;
 
 @Component
 public class SegmentadorDocumento {
-    private static final int EMBEDDING_BATCH_SIZE = 8;
+    private static final int EMBEDDING_BATCH_SIZE = 5;
 
     private final EmbeddingModel embeddingModel;
     private final HuggingFaceTokenizer tokenizer;

@@ -7,6 +7,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.springframework.stereotype.Service;
 
+import dev.langchain4j.data.document.BlankDocumentException;
 import dev.langchain4j.data.document.Document;
 import dev.langchain4j.data.document.parser.apache.tika.ApacheTikaDocumentParser;
 import dev.langchain4j.data.embedding.Embedding;
@@ -45,7 +46,10 @@ public class ServicoDeIndexacao {
             // 3. Segmentação (DocumentSplitter)
             logger.warn(">>>>>> Segmentação do documento em chunks ...");
             List<TextSegment> segments = segmentacao.extrairSegmentos(cleanDocument);
-
+            logger.info("Total de chunks gerados: {}", segments.size());
+            if (!segments.isEmpty()) {
+                logger.info("Tamanho médio (chars) do 1º chunk: {}", segments.get(0).text().length());
+            }
             // 4. Geração de Embeddings (EmbeddingModel) vetorização do texto sob consulta
             List<Embedding> embeddings = embeddingModel.embedAll(segments).content();
             logger.warn(">>>>>> Incorporacao dos embeddings ...");
@@ -60,11 +64,15 @@ public class ServicoDeIndexacao {
                     segments.size()
                 );
             }
-        } catch (IllegalArgumentException e) {
+        } catch (BlankDocumentException e) {
             logger.warn(">>>>>> ServicoDeIndexacao - documento ignorado na limpeza/segmentação: {}", e.getMessage());
+            throw new IllegalArgumentException("O PDF não possui texto extraível. Envie um PDF pesquisável ou aplique OCR.", e);
+        }catch (IllegalArgumentException e) {
+            logger.error(">>>>>> ServicoDeIndexacao - erro ao indexar o documento. {}", e);
             throw e;
-        } catch (RuntimeException e) {
-            logger.error(">>>>>> ServicoDeIndexacao - erro ao indexar o documento. {}", e.getMessage());
+        } 
+        catch (RuntimeException e) {
+            logger.error(">>>>>> ServicoDeIndexacao - erro ao indexar o documento. {}", e);
             throw e;
         }
     }
